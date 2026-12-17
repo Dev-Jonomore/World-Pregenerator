@@ -6,8 +6,11 @@ generation-area: world-spawn
 spawn-points-margin: 128
 # Where the exported <seed>.zip files are written. Created if it does not exist.
 export-path: "/mnt/worlds"
-# Seeds file: one line per seed, seed/x1,y1,z1/x2,y2,z2/... (at least one spawn point).
-# Only re-read when a new run starts, not while one is in progress.
+# Seeds file: one line per seed in the format seeds_template.yml defines (by default
+# seed/x1,y1,z1/x2,y2,z2/... with at least one spawn point). Re-read between worlds when
+# seed-list.watch is on. The manhunt.yml written into each zip is rendered from
+# manhunt_template.yml. Both templates live next to this file; values here can be referenced
+# from them, e.g. source: "@config.yml#generation-radius".
 seeds-file: "/mnt/seeds/seeds.txt"
 # Pause for pause-between-batches seconds after every worlds-per-batch worlds.
 batch-settings:

@@ -7,6 +7,8 @@ import mc.jonomore.worldPregenerator.logic.BukkitBlockView;
 import mc.jonomore.worldPregenerator.logic.SpawnVerifier;
 import mc.jonomore.worldPregenerator.logic.StructureFinder;
 import mc.jonomore.worldPregenerator.util.FileUtils;
+import mc.jonomore.worldPregenerator.template.TemplateException;
+import mc.jonomore.worldPregenerator.template.TemplateSet;
 import mc.jonomore.worldPregenerator.util.ManhuntYaml;
 import org.bukkit.*;
 import org.bukkit.scheduler.BukkitTask;
@@ -302,7 +304,7 @@ public class GenerationTask {
         if (world == null) throw new RuntimeException("World " + worldName + " not loaded for preparation");
 
         SeedEntry seedEntry = seeds.get(state.getCurrentIndex());
-        state.setPendingManhuntYml(buildManhuntYml(world, seedEntry).toYamlString());
+        state.setPendingManhuntYml(renderManhuntYml(world, seedEntry));
 
         // The zip keeps the world's game rules, so it shouldn't ship with time and weather frozen
         world.setGameRule(GameRules.ADVANCE_TIME, true);
@@ -539,6 +541,7 @@ public class GenerationTask {
     Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
       List<SeedEntry> fresh;
       try {
+        plugin.refreshTemplatesForSeedRefresh();
         fresh = plugin.readSeedsChecked();
       } catch (IOException e) {
         logger.warning("Could not re-read the seeds file, keeping the current queue: " + e.getMessage());
@@ -655,6 +658,48 @@ public class GenerationTask {
     }
     Location spawn = world.getSpawnLocation();
     return GenerationArea.aroundWorldSpawn(spawn.getX(), spawn.getZ(), config.getGenerationRadius());
+  }
+
+  /**
+   * Renders manhunt.yml from the output template and validates the rendered text by parsing it
+   * back, so a template that produces invalid YAML (or drops worlds.overworld / the spawn
+   * points, or changes the seed/world) fails this seed instead of shipping a broken zip.
+   * IllegalArgumentException: ErrorHandler skips the seed rather than retrying or stopping.
+   */
+  private String renderManhuntYml(World world, SeedEntry seed) {
+    ManhuntYaml values = buildManhuntYml(world, seed);
+    TemplateSet templates = plugin.templates();
+    if (templates == null) {
+      throw new IllegalArgumentException("Templates are not loaded; fix the template files and /wp reload");
+    }
+    String rendered;
+    try {
+      rendered = templates.output().render(values.contextMap(), seed.fields());
+    } catch (TemplateException e) {
+      throw new IllegalArgumentException(
+          "manhunt_template.yml could not render manhunt.yml for seed " + seed.seed() + ": " + e.getMessage(), e);
+    }
+    ManhuntYaml parsed;
+    try {
+      parsed = ManhuntYaml.fromString(rendered);
+    } catch (IOException e) {
+      throw new IllegalArgumentException(
+          "manhunt_template.yml rendered invalid manhunt.yml for seed " + seed.seed() + ": " + e.getMessage(), e);
+    }
+    if (parsed.spawnPoints() == null || parsed.spawnPoints().isEmpty()) {
+      throw new IllegalArgumentException(
+          "manhunt_template.yml rendered manhunt.yml with no spawn points for seed " + seed.seed());
+    }
+    if (parsed.seed() != seed.seed()) {
+      throw new IllegalArgumentException(
+          "manhunt_template.yml rendered seed " + parsed.seed() + " for seed " + seed.seed());
+    }
+    if (!world.getName().equals(parsed.worlds().overworld())) {
+      throw new IllegalArgumentException(
+          "manhunt_template.yml rendered worlds.overworld \"" + parsed.worlds().overworld()
+              + "\" instead of \"" + world.getName() + "\"");
+    }
+    return rendered;
   }
 
   private ManhuntYaml buildManhuntYml(World world, SeedEntry seed) {

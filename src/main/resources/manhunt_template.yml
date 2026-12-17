@@ -1,0 +1,100 @@
+seed: <seed>
+spawn-points:
+  <spawn-point...>
+pregen-radius: <pregen-radius>
+worlds:
+  overworld: <overworld>
+  <nether>
+  <end>
+---
+# Placeholder definitions for the manhunt.yml template above. The template text is rendered
+# exactly as written (labels, ordering, comments); a placeholder alone on a line renders its
+# block with that line's indentation, and an absent optional placeholder removes its line.
+# Definitions use the same format as seeds_template.yml, plus:
+#   source: where the value comes from - a path into the runtime values (seed, spawn-points,
+#           pregen-radius, worlds.overworld, ...), or an @ reference to another deployed
+#           file, e.g. source: "@config.yml#generation-radius"
+#   syntax: a block rendered per value; <value> is the value itself, and for map values the
+#           placeholders below it read the map's fields
+# To include a field captured from the seeds file, reference its input definition:
+#   structure: "@seeds_template.yml#placeholders.structure"
+# The @ reference makes it the same shared field, so the captured value passes through
+# (renaming works too: village: "@seeds_template.yml#placeholders.structure"). Defining a
+# same-named placeholder here without a reference makes it an independent output field.
+# Rendered output is parsed back and validated before zipping; invalid YAML, a missing
+# worlds.overworld, or no spawn points fails that seed instead of shipping a broken zip.
+placeholders:
+  seed:
+    type: long
+    source: seed
+  spawn-point:
+    source: spawn-points
+    syntax: |
+      - x: <x>
+        y: <y>
+        z: <z>
+        <nearest-structure>
+        <verification>
+    repeat:
+      separator: "\n"
+      min: 1
+    placeholders:
+      x:
+        type: int
+      y:
+        type: int
+      z:
+        type: int
+      nearest-structure:
+        optional: true
+        syntax: |
+          nearest-structure:
+            type: <type>
+            x: <x>
+            z: <z>
+            direction: <direction>
+        placeholders:
+          type:
+            type: string
+          x:
+            type: int
+          z:
+            type: int
+          direction:
+            type: enum
+            values: [NORTH, NORTHEAST, EAST, SOUTHEAST, SOUTH, SOUTHWEST, WEST, NORTHWEST]
+      verification:
+        optional: true
+        syntax: |
+          verification:
+            status: <status>
+            original:
+              x: <original-x>
+              y: <original-y>
+              z: <original-z>
+        placeholders:
+          status:
+            type: string
+          original-x:
+            type: int
+            source: original.x
+          original-y:
+            type: int
+            source: original.y
+          original-z:
+            type: int
+            source: original.z
+  pregen-radius:
+    type: int
+    source: pregen-radius
+  overworld:
+    type: string
+    source: worlds.overworld
+  nether:
+    optional: true
+    source: worlds.nether
+    syntax: "nether: <value>"
+  end:
+    optional: true
+    source: worlds.end
+    syntax: "end: <value>"

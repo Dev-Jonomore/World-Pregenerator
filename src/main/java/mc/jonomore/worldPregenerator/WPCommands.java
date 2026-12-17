@@ -138,8 +138,13 @@ public class WPCommands {
             .executes(ctx -> handleReset(ctx, wp))
         )
         .then(Commands.literal("reload")
-            .executes(_ -> {
+            .executes(ctx -> {
               wp.config.loadConfig();
+              boolean templatesOk = wp.reloadTemplates();
+              ctx.getSource().getSender().sendMessage(MiniMessage.miniMessage().deserialize(
+                  templatesOk
+                      ? "<green>Config and templates reloaded."
+                      : "<red>Config reloaded, but the templates failed to compile; see the console."));
               return Command.SINGLE_SUCCESS;
             })
         )
@@ -178,8 +183,8 @@ public class WPCommands {
         "<yellow>/wp status <gray>- Show current progress<newline>" +
         "<yellow>/wp failed <gray>- Show seeds that failed with reasons<newline>" +
         "<yellow>/wp retry <gray>- Retry only failed seeds<newline>" +
-        "<yellow>/wp dryrun <gray>- Validate config without generating<newline>" +
-        "<yellow>/wp reload <gray>- Reload configuration from disk<newline>" +
+        "<yellow>/wp dryrun <gray>- Validate config, templates and seeds without generating<newline>" +
+        "<yellow>/wp reload <gray>- Reload config and templates from disk<newline>" +
         "<yellow>/wp info <gray>- Show current config values<newline>" +
         "<yellow>/wp reset <gray>- Delete all exported worlds and reset progress<newline>" +
         "<yellow>/wp config <setting> <value> <gray>- Change a config value<newline>" +

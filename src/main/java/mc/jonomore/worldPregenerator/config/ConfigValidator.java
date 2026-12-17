@@ -2,6 +2,9 @@ package mc.jonomore.worldPregenerator.config;
 
 import mc.jonomore.worldPregenerator.WorldPregenerator;
 import mc.jonomore.worldPregenerator.generation.SeedParser;
+import mc.jonomore.worldPregenerator.template.InputTemplate;
+import mc.jonomore.worldPregenerator.template.TemplateException;
+import mc.jonomore.worldPregenerator.template.TemplateSet;
 import org.bukkit.Bukkit;
 import org.popcraft.chunky.api.ChunkyAPI;
 
@@ -12,9 +15,11 @@ import java.util.List;
 import java.util.stream.Stream;
 
 public class ConfigValidator {
+    private final WorldPregenerator plugin;
     private final ConfigManager config;
 
     public ConfigValidator(WorldPregenerator plugin) {
+        this.plugin = plugin;
         this.config = plugin.config;
     }
 
@@ -26,7 +31,18 @@ public class ConfigValidator {
         results.add("<green> - generation-radius: " + config.getGenerationRadius());
         results.add("<green> - worlds-per-batch: " + config.getWorldsPerBatch());
 
-        // 2. Seed file check
+        // 2. Template check: deploy defaults if missing, then compile both templates fresh
+        results.add("<gray>Checking templates...");
+        plugin.deployTemplates();
+        TemplateSet templates = null;
+        try {
+            templates = TemplateSet.load(plugin.getDataFolder().toPath());
+            results.add("<green> - SUCCESS: seeds_template.yml and manhunt_template.yml compile.");
+        } catch (TemplateException e) {
+            results.add("<red> - FAILED: " + e.getMessage());
+        }
+
+        // 3. Seed file check
         results.add("<gray>Checking seed file...");
         File seedFile = new File(config.getSeedsFile());
         if (!seedFile.exists()) {
@@ -35,7 +51,7 @@ public class ConfigValidator {
             results.add("<red> - FAILED: Seed file is not readable.");
         } else {
             try (Stream<String> lines = Files.lines(seedFile.toPath())) {
-                SeedCount seeds = countSeeds(lines);
+                SeedCount seeds = templates == null ? countSeeds(lines) : countSeeds(lines, templates.input());
                 long count = seeds.valid();
                 if (count == 0) {
                     results.add("<red> - FAILED: No valid seeds found.");
@@ -83,11 +99,16 @@ public class ConfigValidator {
     record SeedCount(long valid, long invalid) {}
 
     static SeedCount countSeeds(Stream<String> lines) {
+        return countSeeds(lines, null);
+    }
+
+    static SeedCount countSeeds(Stream<String> lines, InputTemplate template) {
         long valid = 0;
         long invalid = 0;
         for (String line : (Iterable<String>) lines.filter(l -> !l.isBlank())::iterator) {
             try {
-                SeedParser.parse(line);
+                if (template == null) SeedParser.parse(line);
+                else SeedParser.parse(line, template);
                 valid++;
             } catch (IllegalArgumentException e) {
                 invalid++;

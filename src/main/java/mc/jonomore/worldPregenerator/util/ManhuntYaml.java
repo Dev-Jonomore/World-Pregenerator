@@ -16,7 +16,10 @@ import java.io.InputStreamReader;
 import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -158,6 +161,18 @@ public record ManhuntYaml(
     return load(baseLoader().path(file.toPath()).build());
   }
 
+  /**
+   * Parses {@code manhunt.yml} text, e.g. rendered from {@code manhunt_template.yml} so it can
+   * be validated before it is zipped.
+   *
+   * @throws IOException if the text is malformed or missing {@code worlds.overworld}
+   */
+  public static ManhuntYaml fromString(String text) throws IOException {
+    return load(baseLoader().source(() -> new BufferedReader(
+        new java.io.StringReader(text)
+    )).build());
+  }
+
   private static ManhuntYaml load(YamlConfigurationLoader loader) throws IOException {
     ManhuntYaml yaml = loader.load().get(ManhuntYaml.class);
     if (yaml == null || yaml.worlds() == null || yaml.worlds().overworld() == null || yaml.worlds().overworld().isBlank()) {
@@ -180,6 +195,52 @@ public record ManhuntYaml(
     root.set(ManhuntYaml.class, this);
     loader.save(root);
     return out.toString();
+  }
+
+  /**
+   * Runtime values for the output template, keyed by the names placeholders bind to:
+   * {@code seed}, {@code spawn-points} (each a map with {@code x}/{@code y}/{@code z} and,
+   * when present, {@code nearest-structure} / {@code verification} maps),
+   * {@code pregen-radius}, and {@code worlds} ({@code overworld}, plus {@code nether} /
+   * {@code end} only when set).
+   */
+  public Map<String, Object> contextMap() {
+    Map<String, Object> context = new LinkedHashMap<>();
+    context.put("seed", seed);
+    List<Map<String, Object>> points = new ArrayList<>();
+    for (SpawnPoint point : spawnPoints) {
+      Map<String, Object> map = new LinkedHashMap<>();
+      map.put("x", point.x());
+      map.put("y", point.y());
+      map.put("z", point.z());
+      if (point.nearestStructure() != null) {
+        Map<String, Object> structure = new LinkedHashMap<>();
+        structure.put("type", point.nearestStructure().type());
+        structure.put("x", point.nearestStructure().x());
+        structure.put("z", point.nearestStructure().z());
+        structure.put("direction", point.nearestStructure().direction());
+        map.put("nearest-structure", structure);
+      }
+      if (point.verification() != null) {
+        Map<String, Object> verification = new LinkedHashMap<>();
+        verification.put("status", point.verification().status());
+        Map<String, Object> original = new LinkedHashMap<>();
+        original.put("x", point.verification().original().x());
+        original.put("y", point.verification().original().y());
+        original.put("z", point.verification().original().z());
+        verification.put("original", original);
+        map.put("verification", verification);
+      }
+      points.add(map);
+    }
+    context.put("spawn-points", points);
+    context.put("pregen-radius", pregenRadius);
+    Map<String, Object> worldsMap = new LinkedHashMap<>();
+    worldsMap.put("overworld", worlds.overworld());
+    if (worlds.nether() != null) worldsMap.put("nether", worlds.nether());
+    if (worlds.end() != null) worldsMap.put("end", worlds.end());
+    context.put("worlds", worldsMap);
+    return context;
   }
 
   private static YamlConfigurationLoader.Builder baseLoader() {

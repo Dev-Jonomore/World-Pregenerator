@@ -6,6 +6,8 @@ import mc.jonomore.worldPregenerator.generation.GenerationState;
 import mc.jonomore.worldPregenerator.generation.GenerationTask;
 import mc.jonomore.worldPregenerator.generation.SeedEntry;
 import mc.jonomore.worldPregenerator.generation.SeedParser;
+import mc.jonomore.worldPregenerator.template.TemplateException;
+import mc.jonomore.worldPregenerator.template.TemplateSet;
 import mc.jonomore.worldPregenerator.util.FileUtils;
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
 import org.bukkit.Bukkit;
@@ -25,6 +27,8 @@ public final class WorldPregenerator extends JavaPlugin {
 
   public ConfigManager config;
   public boolean running = false;
+  /** Compiled seeds/manhunt templates; null when they failed to load, which blocks starting. */
+  private volatile TemplateSet templates = null;
   GenerationState state = null;
   // Read from Chunky's thread by the completion listener
   private volatile GenerationTask task = null;
@@ -42,6 +46,8 @@ public final class WorldPregenerator extends JavaPlugin {
       if (task.isTestMode()) state = null;
       task = null;
     }
+
+    if (!reloadTemplates()) return;
 
     if (task == null) {
       getLogger().info("No task found, creating a new one.");
@@ -90,6 +96,8 @@ public final class WorldPregenerator extends JavaPlugin {
       return;
     }
 
+    if (!reloadTemplates()) return;
+
     List<SeedEntry> failedSeeds = state.getFailedSeeds().stream()
       .map(FailedSeedEntry::seedEntry)
       .toList();
@@ -115,6 +123,47 @@ public final class WorldPregenerator extends JavaPlugin {
     task = new GenerationTask(this, failedSeeds, completedSeeds, chunky, state, false, false);
     running = true;
     task.start();
+  }
+
+  /** The currently loaded templates, or null if they failed to load. */
+  public TemplateSet templates() {
+    return templates;
+  }
+
+  /** Deploys the bundled templates if missing; existing files are never overwritten. */
+  public void deployTemplates() {
+    saveResource(TemplateSet.SEEDS_TEMPLATE_FILE, false);
+    saveResource(TemplateSet.MANHUNT_TEMPLATE_FILE, false);
+  }
+
+  /**
+   * Deploys and (re)loads both templates.
+   *
+   * @return true if they compiled; on failure the previous templates (if any) are kept and the
+   *     error is logged, so a caller starting a run can refuse to start
+   */
+  public boolean reloadTemplates() {
+    deployTemplates();
+    try {
+      templates = TemplateSet.load(getDataFolder().toPath());
+      return true;
+    } catch (TemplateException e) {
+      getLogger().severe("Invalid template: " + e.getMessage());
+      return false;
+    }
+  }
+
+  /**
+   * Mid-run template refresh, mirroring the seeds-file refresh: a template that no longer
+   * compiles keeps the last good one and only logs a warning, so a bad edit can't end a run.
+   */
+  public void refreshTemplatesForSeedRefresh() {
+    deployTemplates();
+    try {
+      templates = TemplateSet.load(getDataFolder().toPath());
+    } catch (TemplateException e) {
+      getLogger().warning("Templates no longer compile, keeping the last good ones: " + e.getMessage());
+    }
   }
 
   private java.util.Set<Long> loadCompletedSeeds() {
@@ -189,7 +238,9 @@ public final class WorldPregenerator extends JavaPlugin {
       return lines.filter(line -> !line.isBlank())
         .map(line -> {
           try {
-            return SeedParser.parse(line);
+            TemplateSet current = templates;
+            if (current == null) throw new IllegalArgumentException("Templates are not loaded; fix the template files and /wp reload");
+            return SeedParser.parse(line, current.input());
           } catch (IllegalArgumentException e) {
             getLogger().warning(e.getMessage());
             return null;
@@ -203,6 +254,9 @@ public final class WorldPregenerator extends JavaPlugin {
   @Override
   public void onEnable() {
     config = new ConfigManager(this);
+    if (!reloadTemplates()) {
+      getLogger().severe("Templates failed to load; generation will not start until they are fixed and reloaded with /wp reload.");
+    }
     
     loadState();
     
@@ -291,6 +345,8 @@ public final class WorldPregenerator extends JavaPlugin {
       return;
     }
 
+    if (!reloadTemplates()) return;
+
     List<SeedEntry> allSeeds = readSeeds();
     SeedEntry testSeed;
 
@@ -315,4 +371,4 @@ public final class WorldPregenerator extends JavaPlugin {
     running = true;
     task.start();
   }
-}
+}

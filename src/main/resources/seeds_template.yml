@@ -1,0 +1,38 @@
+# Seeds file template: the syntax of each line in the seeds file, and what each
+# <placeholder> in that syntax means.
+#
+# Anything outside angle brackets is a literal character to expect, except whitespace,
+# which matches any amount of whitespace in the line (including none). Escapes: \< \> \@ \\
+# A variadic placeholder is written <name...> and its definition gives the separator
+# between items. Definitions may specify:
+#   type: long | int | double | boolean | string | enum   (with min/max, values, pattern)
+#   syntax: nested syntax for a composite placeholder, with its own placeholders below it
+#   repeat: {separator: "/", min: 1, max: 10}             (for <name...> placeholders)
+#   optional: true                                        (the placeholder may be absent)
+#   bind: seed | spawn-points                             (internal field it feeds)
+# Extra placeholders beyond seed/spawn-points are captured and kept with the seed. To pass
+# one through to manhunt.yml, reference its definition from manhunt_template.yml, e.g.
+#   structure: "@seeds_template.yml#placeholders.structure"
+# That @ reference declares the two placeholders are the same shared field. A same-named
+# placeholder in the output template without a reference is an independent field and
+# receives nothing from the seeds line.
+#
+# The defaults below reproduce the original format: seed/x1,y1,z1/x2,y2,z2/...
+syntax: "<seed>/<spawn...>"
+placeholders:
+  seed:
+    type: long
+    bind: seed
+  spawn:
+    bind: spawn-points
+    syntax: "<x>,<y>,<z>"
+    repeat:
+      separator: "/"
+      min: 1
+    placeholders:
+      x:
+        type: int
+      y:
+        type: int
+      z:
+        type: int

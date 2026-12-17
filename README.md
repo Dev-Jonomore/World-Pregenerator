@@ -21,7 +21,8 @@ dedicated pregeneration server, and the zips it produces are consumed elsewhere.
 ## Installation
 
 1. Drop `Chunky` and `WorldPregenerator.jar` into `plugins/`.
-2. Start the server once to generate `plugins/WorldPregenerator/config.yml`.
+2. Start the server once to generate `plugins/WorldPregenerator/config.yml`,
+   `seeds_template.yml` and `manhunt_template.yml`.
 3. Set `export-path` and `seeds-file` in the config (the defaults are absolute Linux paths and
    almost certainly wrong for your setup).
 4. Create your seeds file, then run `/wp dryrun` to check everything before committing to a run.
@@ -79,6 +80,76 @@ than one that has to be handed a list and restarted.
 Two limits worth knowing: `/wp retry` works through a fixed list of past failures and does not
 take new seeds, and a run that is waiting counts as running, so `/wp start` answers "Generation
 already running!" until you stop it.
+
+## Templates
+
+The seeds-line format and the `manhunt.yml` layout are templates, deployed to the plugin data
+folder on first enable and never overwritten afterwards:
+
+* `seeds_template.yml` — a `syntax` field giving each seeds line's syntax with angle-bracket
+  placeholders, plus a `placeholders` section defining each one: `type`
+  (`long`/`int`/`double`/`boolean`/`string`/`enum`), domain (`min`/`max`, `values`, `pattern`),
+  nested `syntax` for composite placeholders, `repeat: {separator, min, max}` for variadic
+  `<name...>` placeholders, `optional`, and `bind` for the internal field a placeholder feeds
+  (`seed`, `spawn-points`). Anything outside angle brackets is a literal to expect, except
+  whitespace, which matches any amount of whitespace including none. `\<`, `\>`, `\@` and
+  `\\` escape literal characters.
+* `manhunt_template.yml` — literal `manhunt.yml` text with angle-bracket placeholders, a line
+  containing only `---`, then placeholder definitions in the same format. Output definitions add
+  `source`: a path into the runtime values (`seed`, `spawn-points`, `pregen-radius`,
+  `worlds.overworld`, ...) or an `@` reference (below). A placeholder alone on a line renders its
+  block with that line's indentation; an absent `optional` placeholder removes its line, which is
+  how `nearest-structure`, `verification` and `worlds.nether`/`end` come and go. Rendered output
+  is parsed back and validated before zipping, so invalid YAML or a missing `worlds.overworld`
+  fails that seed instead of shipping a broken zip.
+
+The shipped defaults reproduce the original formats exactly, so nothing changes until you edit
+them. For example, a seeds file of `seed: x,y,z | x,y,z; structure` lines:
+
+```yaml
+syntax: "<seed>: <spawn...>; <structure>"
+placeholders:
+  seed: {type: long, bind: seed}
+  spawn:
+    bind: spawn-points
+    syntax: "<x>,<y>,<z>"
+    repeat: {separator: " | ", min: 1}
+    placeholders:
+      x: {type: int}
+      y: {type: int}
+      z: {type: int}
+  structure:
+    type: enum
+    values: [village_plains, desert_pyramid]
+```
+
+### `@` references and shared fields
+
+Any deployed file can reference a value in another with `@file.yml#key.path`, as the entire
+value: `source: "@config.yml#generation-radius"` reads the radius from `config.yml`. Paths are
+relative to the data folder and cannot escape it with `..`; `@@` is a literal `@`, and there is
+no inline substitution inside longer strings. Missing files/keys and reference cycles are load
+errors naming the chain.
+
+Between the two templates, a reference declares a **shared field**: in `manhunt_template.yml`,
+
+```yaml
+placeholders:
+  structure: "@seeds_template.yml#placeholders.structure"
+```
+
+means the output `<structure>` *is* the input `<structure>` — one canonical definition, and the
+captured value passes through (renaming works: `village: "@seeds_template.yml#placeholders.structure"`).
+A same-named placeholder defined independently in the output template is a separate field and
+receives nothing from the seeds line, so there is never ambiguity about whether a field is
+shared. The input template can equally reference an output definition.
+
+Templates are deployed and compiled on enable, on `/wp reload`, and at the start of every run
+(`/wp start`, `/wp retry`, `/wp test-one`); `/wp dryrun` validates them. An invalid template
+refuses to start a run with a console error. If a template is edited into an invalid state
+mid-run, the seeds refresh keeps the last good templates and logs a warning, mirroring how an
+unreadable seeds file is handled.
+
 
 ## What it produces
 
@@ -157,11 +228,11 @@ The base command is `/worldpregenerator`, aliased `/wp` and `/worldpregen`.
 | `/wp status` | Step, progress, success/failure counts, estimated time remaining. |
 | `/wp failed` | The seeds that failed, with the reason for each. |
 | `/wp retry` | Start a fresh run over only the failed seeds. |
-| `/wp dryrun` | Validate config, seeds file, export path and Chunky; estimate disk usage. |
+| `/wp dryrun` | Validate config, templates, seeds file, export path and Chunky; estimate disk usage. |
 | `/wp test-one [seed]` | Run the full pipeline for one seed and report timings and zip size. Uses the given seed, or the first in the seeds file. |
 | `/wp reset` | Stop, then clear all progress. Asks for confirmation. |
 | `/wp confirm` | Confirm a `reset` within 30 seconds of requesting it. |
-| `/wp reload` | Reload `config.yml` from disk. |
+| `/wp reload` | Reload `config.yml` and both templates from disk. |
 | `/wp info` | Print the active config values **to the server console**. |
 | `/wp config <setting> <value>` | Set one value in `config.yml` and reload. |
 
