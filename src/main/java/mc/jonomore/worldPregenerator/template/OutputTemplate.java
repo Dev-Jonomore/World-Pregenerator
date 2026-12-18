@@ -212,7 +212,65 @@ public final class OutputTemplate {
         }
         return Long.toString(number.longValue());
       }
-      return String.valueOf(value);
+      if (value instanceof Boolean bool) return bool.toString();
+      return yamlString(String.valueOf(value));
+    }
+
+    /**
+     * Renders a string as a YAML scalar. Plain when that round-trips unchanged (so default
+     * output like {@code world_0}, {@code minecraft:village_snowy} and {@code NORTHEAST} stays
+     * byte-identical), double-quoted when plain would be misread: a {@code " #"} comment cut,
+     * {@code ": "} starting a mapping, a leading indicator such as {@code *ref}, flow
+     * indicators, or a value YAML would resolve as boolean/null/number instead of a string.
+     */
+    private static String yamlString(String s) {
+      if (!needsQuoting(s)) return s;
+      StringBuilder out = new StringBuilder(s.length() + 2).append('"');
+      for (int i = 0; i < s.length(); i++) {
+        char c = s.charAt(i);
+        switch (c) {
+          case '"' -> out.append("\\\"");
+          case '\\' -> out.append("\\\\");
+          case '\n' -> out.append("\\n");
+          case '\r' -> out.append("\\r");
+          case '\t' -> out.append("\\t");
+          default -> {
+            if (c < 0x20 || c == 0x7f) out.append(String.format("\\x%02x", (int) c));
+            else out.append(c);
+          }
+        }
+      }
+      return out.append('"').toString();
+    }
+
+    private static boolean needsQuoting(String s) {
+      if (s.isEmpty()) return true;
+      if (s.charAt(0) == ' ' || s.charAt(0) == '\t'
+          || s.charAt(s.length() - 1) == ' ' || s.charAt(s.length() - 1) == '\t') return true;
+      for (int i = 0; i < s.length(); i++) {
+        char c = s.charAt(i);
+        if (c < 0x20 || c == 0x7f) return true;
+        // Flow indicators break a scalar placed inside { } / [ ] in the template
+        if (c == '[' || c == ']' || c == '{' || c == '}' || c == ',') return true;
+        if (c == '#' && i > 0 && (s.charAt(i - 1) == ' ' || s.charAt(i - 1) == '\t')) return true;
+        if (c == ':' && i + 1 < s.length() && (s.charAt(i + 1) == ' ' || s.charAt(i + 1) == '\t')) {
+          return true;
+        }
+      }
+      if (s.endsWith(":")) return true;
+      char first = s.charAt(0);
+      if ("#&*!|>'\"%@`".indexOf(first) >= 0) return true;
+      if ((first == '-' || first == '?' || first == ':')
+          && (s.length() == 1 || s.charAt(1) == ' ' || s.charAt(1) == '\t')) return true;
+      String lower = s.toLowerCase(java.util.Locale.ROOT);
+      return switch (lower) {
+        case "true", "false", "yes", "no", "on", "off", "y", "n",
+             "null", "~", ".inf", "-.inf", "+.inf", ".nan" -> true;
+        default -> lower.matches("[-+]?(\\d[\\d_]*)(\\.\\d*)?([e][-+]?\\d+)?")
+            || lower.matches("[-+]?\\.\\d+([e][-+]?\\d+)?")
+            || lower.matches("0x[0-9a-f_]+")
+            || lower.matches("0o[0-7_]+");
+      };
     }
   }
 }

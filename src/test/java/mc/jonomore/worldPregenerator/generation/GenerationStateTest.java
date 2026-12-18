@@ -7,6 +7,9 @@ import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import java.util.List;
+import java.util.Map;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -59,6 +62,46 @@ class GenerationStateTest {
 
     assertNull(s.getCurrentWorldName());
     assertNull(s.getCurrentWorldFolder());
+  }
+
+  @Test
+  void longExtraFieldsSurviveStateRoundTripExactly(@TempDir Path dir) throws Exception {
+    // 2^53 + 1: the smallest long a Double cannot represent. Gson's default Object handling
+    // would read it back as 9007199254740992 on /wp retry after a restart.
+    GenerationState state = new GenerationState();
+    state.addFailedSeed(new FailedSeedEntry(
+        new SeedEntry(42L, List.of(new SpawnPoint(1, 64, 2)), Map.of(
+            "big", 9007199254740993L,
+            "count", 7,
+            "ratio", 2.5,
+            "label", "village",
+            "nested", Map.of("deep", 9007199254740993L),
+            "list", List.of(9007199254740993L, 3))),
+        "boom"));
+    File f = dir.resolve("state.json").toFile();
+    state.save(f);
+
+    Map<String, Object> fields =
+        GenerationState.load(f).getFailedSeeds().getFirst().seedEntry().fields();
+
+    assertEquals(9007199254740993L, fields.get("big"));
+    assertEquals(7L, fields.get("count"));
+    assertEquals(2.5, fields.get("ratio"));
+    assertEquals("village", fields.get("label"));
+    assertEquals(9007199254740993L, ((Map<?, ?>) fields.get("nested")).get("deep"));
+    assertEquals(List.of(9007199254740993L, 3L), fields.get("list"));
+  }
+
+  @Test
+  void existingStateFileNumbersReadBackExactly(@TempDir Path dir) throws Exception {
+    // A state.json as written before the fields adapter: plain numbers throughout
+    GenerationState s = load(dir, """
+        {"failedSeeds":[{"seedEntry":{"seed":42,"spawnPoints":[{"x":1,"y":64,"z":2}],
+        "fields":{"big":9007199254740993,"ratio":2.5}},"reason":"boom"}]}""");
+
+    Map<String, Object> fields = s.getFailedSeeds().getFirst().seedEntry().fields();
+    assertEquals(9007199254740993L, fields.get("big"));
+    assertEquals(2.5, fields.get("ratio"));
   }
 
   @Test

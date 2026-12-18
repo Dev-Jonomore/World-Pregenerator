@@ -412,6 +412,57 @@ class TemplateTest {
   }
 
   @Test
+  void stringFieldsThatYamlWouldMisreadAreQuoted() throws IOException {
+    TemplateSet templates = load(CUSTOM_SEEDS, """
+        seed: <seed>
+        note: <note>
+        worlds:
+          overworld: <overworld>
+        ---
+        placeholders:
+          seed: {type: long, source: seed}
+          note: {type: string, source: note}
+          overworld: {type: string, source: worlds.overworld}
+        """);
+
+    // Unquoted, " #" would start a comment and silently cut the value; ": " would start a
+    // mapping and a leading * an alias. All must round-trip as the exact string.
+    for (String note : List.of(
+        "frosty #2", "key: value", "*ref", "&anchor", "true", "123", " leading", "trail ",
+        "a, b", "[bracket]", "multi\nline", "say \"hi\"")) {
+      String rendered = templates.output().render(Map.of(
+          "seed", 7L, "note", note, "worlds", Map.of("overworld", "world_0")), Map.of());
+      var node = org.spongepowered.configurate.yaml.YamlConfigurationLoader.builder()
+          .source(() -> new java.io.BufferedReader(new java.io.StringReader(rendered)))
+          .build().load();
+      assertEquals(note, node.node("note").getString(), rendered);
+      assertEquals(7L, ManhuntYaml.fromString(rendered).seed());
+    }
+  }
+
+  @Test
+  void plainSafeStringsStayUnquoted() throws IOException {
+    TemplateSet templates = load(CUSTOM_SEEDS, """
+        seed: <seed>
+        note: <note>
+        worlds:
+          overworld: <overworld>
+        ---
+        placeholders:
+          seed: {type: long, source: seed}
+          note: {type: string, source: note}
+          overworld: {type: string, source: worlds.overworld}
+        """);
+
+    String rendered = templates.output().render(Map.of(
+        "seed", 7L, "note", "minecraft:village_snowy",
+        "worlds", Map.of("overworld", "world_0")), Map.of());
+
+    assertTrue(rendered.contains("note: minecraft:village_snowy\n"), rendered);
+    assertTrue(rendered.contains("overworld: world_0\n"), rendered);
+  }
+
+  @Test
   void requiredPlaceholderWithoutValueFailsRendering() throws IOException {
     TemplateSet templates = load(CUSTOM_SEEDS, MANHUNT_WITH_STRUCTURE);
 

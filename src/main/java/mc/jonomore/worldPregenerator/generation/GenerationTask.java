@@ -663,7 +663,8 @@ public class GenerationTask {
   /**
    * Renders manhunt.yml from the output template and validates the rendered text by parsing it
    * back, so a template that produces invalid YAML (or drops worlds.overworld / the spawn
-   * points, or changes the seed/world) fails this seed instead of shipping a broken zip.
+   * points, changes the seed/world, or renames the spawn x/y/z keys) fails this seed instead
+   * of shipping a broken zip.
    * IllegalArgumentException: ErrorHandler skips the seed rather than retrying or stopping.
    */
   private String renderManhuntYml(World world, SeedEntry seed) {
@@ -686,20 +687,50 @@ public class GenerationTask {
       throw new IllegalArgumentException(
           "manhunt_template.yml rendered invalid manhunt.yml for seed " + seed.seed() + ": " + e.getMessage(), e);
     }
+    validateRenderedManhunt(values, parsed);
+    return rendered;
+  }
+
+  /**
+   * Checks the parsed-back manhunt.yml against the values that were rendered. Coordinates are
+   * compared point by point, in order: a template that renames the x/y/z keys would otherwise
+   * parse back with every spawn at 0,0,0 and ship a broken zip. Nearest-structure and
+   * verification are not compared — a template may legitimately omit those optional blocks.
+   */
+  static void validateRenderedManhunt(ManhuntYaml values, ManhuntYaml parsed) {
     if (parsed.spawnPoints() == null || parsed.spawnPoints().isEmpty()) {
       throw new IllegalArgumentException(
-          "manhunt_template.yml rendered manhunt.yml with no spawn points for seed " + seed.seed());
+          "manhunt_template.yml rendered manhunt.yml with no spawn points for seed " + values.seed());
     }
-    if (parsed.seed() != seed.seed()) {
+    if (parsed.spawnPoints().size() != values.spawnPoints().size()) {
       throw new IllegalArgumentException(
-          "manhunt_template.yml rendered seed " + parsed.seed() + " for seed " + seed.seed());
+          "manhunt_template.yml rendered " + parsed.spawnPoints().size()
+              + " spawn point(s) for seed " + values.seed() + ", expected "
+              + values.spawnPoints().size());
     }
-    if (!world.getName().equals(parsed.worlds().overworld())) {
+    for (int i = 0; i < values.spawnPoints().size(); i++) {
+      ManhuntYaml.SpawnPoint expected = values.spawnPoints().get(i);
+      ManhuntYaml.SpawnPoint rendered = parsed.spawnPoints().get(i);
+      if (rendered.x() != expected.x() || rendered.y() != expected.y()
+          || rendered.z() != expected.z()) {
+        throw new IllegalArgumentException(
+            "manhunt_template.yml rendered spawn point " + (i + 1) + " as "
+                + rendered.x() + "," + rendered.y() + "," + rendered.z() + " for seed "
+                + values.seed() + ", expected "
+                + expected.x() + "," + expected.y() + "," + expected.z()
+                + " (are the x/y/z keys renamed in the template?)");
+      }
+    }
+    if (parsed.seed() != values.seed()) {
       throw new IllegalArgumentException(
-          "manhunt_template.yml rendered worlds.overworld \"" + parsed.worlds().overworld()
-              + "\" instead of \"" + world.getName() + "\"");
+          "manhunt_template.yml rendered seed " + parsed.seed() + " for seed " + values.seed());
     }
-    return rendered;
+    String renderedOverworld = parsed.worlds() == null ? null : parsed.worlds().overworld();
+    if (!values.worlds().overworld().equals(renderedOverworld)) {
+      throw new IllegalArgumentException(
+          "manhunt_template.yml rendered worlds.overworld \"" + renderedOverworld
+              + "\" instead of \"" + values.worlds().overworld() + "\"");
+    }
   }
 
   private ManhuntYaml buildManhuntYml(World world, SeedEntry seed) {
