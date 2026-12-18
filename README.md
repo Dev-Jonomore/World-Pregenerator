@@ -101,7 +101,10 @@ folder on first enable and never overwritten afterwards:
   block with that line's indentation; an absent `optional` placeholder removes its line, which is
   how `nearest-structure`, `verification` and `worlds.nether`/`end` come and go. Rendered output
   is parsed back and validated before zipping, so invalid YAML or a missing `worlds.overworld`
-  fails that seed instead of shipping a broken zip.
+  fails that seed instead of shipping a broken zip. String placeholders should be the whole
+  scalar, unquoted in the template (`note: <note>`, not `note: "<note>"` or `note: pre-<note>`);
+  values that YAML would misread (containing ` #`, `: `, a leading `*`, looking like a
+  boolean/number/date, ...) are quoted automatically, and plain-safe values stay unquoted.
 
 The shipped defaults reproduce the original formats exactly, so nothing changes until you edit
 them. For example, a seeds file of `seed: x,y,z | x,y,z; structure` lines:

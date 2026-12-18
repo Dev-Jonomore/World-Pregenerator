@@ -695,7 +695,8 @@ public class GenerationTask {
    * Checks the parsed-back manhunt.yml against the values that were rendered. Coordinates are
    * compared point by point, in order: a template that renames the x/y/z keys would otherwise
    * parse back with every spawn at 0,0,0 and ship a broken zip. Nearest-structure and
-   * verification are not compared — a template may legitimately omit those optional blocks.
+   * verification may be omitted by the template, but when rendered they must match the
+   * computed values; worlds.nether/end must match exactly (both null in pregenerator zips).
    */
   static void validateRenderedManhunt(ManhuntYaml values, ManhuntYaml parsed) {
     if (parsed.spawnPoints() == null || parsed.spawnPoints().isEmpty()) {
@@ -711,6 +712,12 @@ public class GenerationTask {
     for (int i = 0; i < values.spawnPoints().size(); i++) {
       ManhuntYaml.SpawnPoint expected = values.spawnPoints().get(i);
       ManhuntYaml.SpawnPoint rendered = parsed.spawnPoints().get(i);
+      if (rendered == null) {
+        throw new IllegalArgumentException(
+            "manhunt_template.yml rendered spawn point " + (i + 1) + " as null for seed "
+                + values.seed() + ", expected "
+                + expected.x() + "," + expected.y() + "," + expected.z());
+      }
       if (rendered.x() != expected.x() || rendered.y() != expected.y()
           || rendered.z() != expected.z()) {
         throw new IllegalArgumentException(
@@ -721,11 +728,38 @@ public class GenerationTask {
                 + " (are the x/y/z keys renamed in the template?)");
       }
     }
+    for (int i = 0; i < values.spawnPoints().size(); i++) {
+      ManhuntYaml.SpawnPoint expected = values.spawnPoints().get(i);
+      ManhuntYaml.SpawnPoint rendered = parsed.spawnPoints().get(i);
+      if (rendered.nearestStructure() != null
+          && !rendered.nearestStructure().equals(expected.nearestStructure())) {
+        throw new IllegalArgumentException(
+            "manhunt_template.yml rendered nearest-structure " + rendered.nearestStructure()
+                + " for spawn point " + (i + 1) + " of seed " + values.seed()
+                + ", expected " + expected.nearestStructure());
+      }
+      if (rendered.verification() != null
+          && !rendered.verification().equals(expected.verification())) {
+        throw new IllegalArgumentException(
+            "manhunt_template.yml rendered verification " + rendered.verification()
+                + " for spawn point " + (i + 1) + " of seed " + values.seed()
+                + ", expected " + expected.verification());
+      }
+    }
     if (parsed.seed() != values.seed()) {
       throw new IllegalArgumentException(
           "manhunt_template.yml rendered seed " + parsed.seed() + " for seed " + values.seed());
     }
     String renderedOverworld = parsed.worlds() == null ? null : parsed.worlds().overworld();
+    String renderedNether = parsed.worlds() == null ? null : parsed.worlds().nether();
+    String renderedEnd = parsed.worlds() == null ? null : parsed.worlds().end();
+    if (!java.util.Objects.equals(values.worlds().nether(), renderedNether)
+        || !java.util.Objects.equals(values.worlds().end(), renderedEnd)) {
+      throw new IllegalArgumentException(
+          "manhunt_template.yml rendered worlds.nether/end \"" + renderedNether + "\"/\""
+              + renderedEnd + "\" for seed " + values.seed() + ", expected \""
+              + values.worlds().nether() + "\"/\"" + values.worlds().end() + "\"");
+    }
     if (!values.worlds().overworld().equals(renderedOverworld)) {
       throw new IllegalArgumentException(
           "manhunt_template.yml rendered worlds.overworld \"" + renderedOverworld

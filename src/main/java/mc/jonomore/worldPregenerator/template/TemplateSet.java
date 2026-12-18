@@ -57,6 +57,9 @@ public final class TemplateSet {
   }
 
   private static TemplateSet compile(String seedsText, String manhuntText, ReferenceResolver resolver) {
+    // Templates edited on Windows arrive with CRLF; normalize so rendered output is clean LF
+    seedsText = seedsText.replace("\r\n", "\n").replace('\r', '\n');
+    manhuntText = manhuntText.replace("\r\n", "\n").replace('\r', '\n');
     Object seedsDoc = ReferenceResolver.parseYaml(seedsText, SEEDS_TEMPLATE_FILE);
     InputTemplate input = parseInput(seedsDoc, resolver);
 
@@ -87,7 +90,7 @@ public final class TemplateSet {
     Map<String, PlaceholderDefinition> placeholders = parsePlaceholders(
         map.get("placeholders"), resolver, SEEDS_TEMPLATE_FILE + "#placeholders", false);
     validateSyntax(syntax, placeholders, SEEDS_TEMPLATE_FILE + " syntax", false);
-    validateInputBindings(placeholders);
+    validateInputBindings(syntax, placeholders);
     return new InputTemplate(syntax, placeholders);
   }
 
@@ -107,14 +110,25 @@ public final class TemplateSet {
     return new OutputTemplate(text, placeholders);
   }
 
-  private static void validateInputBindings(Map<String, PlaceholderDefinition> placeholders) {
-    boolean hasSeed = placeholders.values().stream().anyMatch(d -> d.boundName().equals("seed"));
-    boolean hasSpawns = placeholders.values().stream().anyMatch(d -> d.boundName().equals("spawn-points"));
-    if (!hasSeed || !hasSpawns) {
-      throw new TemplateException(
-          SEEDS_TEMPLATE_FILE + " must bind one placeholder to seed and one to spawn-points"
-              + " (by name, or with bind: seed / bind: spawn-points); found binds "
-              + placeholders.values().stream().map(PlaceholderDefinition::boundName).toList());
+  private static void validateInputBindings(
+      Syntax syntax, Map<String, PlaceholderDefinition> placeholders) {
+    java.util.Set<String> used = new java.util.HashSet<>();
+    for (Syntax.Element.Placeholder placeholder : syntax.placeholders()) used.add(placeholder.name());
+    for (String bind : List.of("seed", "spawn-points")) {
+      List<PlaceholderDefinition> bound = placeholders.values().stream()
+          .filter(d -> d.boundName().equals(bind)).toList();
+      if (bound.size() != 1) {
+        throw new TemplateException(
+            SEEDS_TEMPLATE_FILE + " must bind exactly one placeholder to " + bind
+                + " (by name, or with bind: " + bind + "); found " + bound.size()
+                + " among binds "
+                + placeholders.values().stream().map(PlaceholderDefinition::boundName).toList());
+      }
+      if (!used.contains(bound.getFirst().name())) {
+        throw new TemplateException(
+            SEEDS_TEMPLATE_FILE + ": placeholder <" + bound.getFirst().name() + "> is bound to "
+                + bind + " but never used in the syntax \"" + syntax.raw() + "\"");
+      }
     }
   }
 
@@ -248,6 +262,12 @@ public final class TemplateSet {
     Object repeatRaw = map.get("repeat");
     if (repeatRaw != null) {
       Map<?, ?> repeatMap = requireMap(resolver.resolveValue(repeatRaw), where + " repeat");
+      for (Object key : repeatMap.keySet()) {
+        if (!key.equals("separator") && !key.equals("min") && !key.equals("max")) {
+          throw new TemplateException(
+              where + ": unknown repeat key \"" + key + "\" (expected separator, min, max)");
+        }
+      }
       Object separatorRaw = resolver.resolveValue(repeatMap.get("separator"));
       String separator = separatorRaw == null ? (output ? "\n" : "") : String.valueOf(separatorRaw);
       int repeatMin = intOrDefault(resolver.resolveValue(repeatMap.get("min")), 0, where + " repeat.min");
@@ -269,6 +289,10 @@ public final class TemplateSet {
     Object sourceRaw = map.get("source");
     if (sourceRaw instanceof String s && ReferenceResolver.isReference(s)) {
       sourceConstant = resolver.resolveReference(s, List.of()).value();
+      hasSourceConstant = true;
+    } else if (sourceRaw instanceof String s && s.startsWith("@@")) {
+      // @@ is a literal @: the whole source is a constant string, not a runtime path
+      sourceConstant = s.substring(1);
       hasSourceConstant = true;
     } else if (sourceRaw != null) {
       Object resolved = resolver.resolveValue(sourceRaw);

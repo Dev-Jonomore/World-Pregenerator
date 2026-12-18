@@ -56,12 +56,20 @@ public class GenerationState {
                 out.nullValue();
                 return;
             }
-            out.beginObject();
-            for (Map.Entry<String, Object> entry : map.entrySet()) {
-                out.name(entry.getKey());
-                writeValue(out, entry.getValue());
+            // Gson omits named null members unless serializeNulls is on; scope it to this
+            // adapter so explicit null field values survive instead of being dropped
+            boolean previous = out.getSerializeNulls();
+            out.setSerializeNulls(true);
+            try {
+                out.beginObject();
+                for (Map.Entry<String, Object> entry : map.entrySet()) {
+                    out.name(entry.getKey());
+                    writeValue(out, entry.getValue());
+                }
+                out.endObject();
+            } finally {
+                out.setSerializeNulls(previous);
             }
-            out.endObject();
         }
 
         private void writeValue(JsonWriter out, Object value) throws IOException {
@@ -69,8 +77,20 @@ public class GenerationState {
                 case null -> out.nullValue();
                 case String s -> out.value(s);
                 case Boolean b -> out.value(b);
-                case Double d -> out.value(d);
-                case Float f -> out.value(f.doubleValue());
+                case Double d -> {
+                    if (!Double.isFinite(d)) {
+                        throw new IOException("Cannot store non-finite field value " + d);
+                    }
+                    out.value(d);
+                }
+                case Float f -> {
+                    if (!Float.isFinite(f)) {
+                        throw new IOException("Cannot store non-finite field value " + f);
+                    }
+                    out.value(f.doubleValue());
+                }
+                case java.math.BigDecimal bd -> out.value(bd);
+                case java.math.BigInteger bi -> out.value(bi);
                 case Number n -> out.value(n.longValue());
                 case Map<?, ?> nested -> {
                     out.beginObject();
@@ -85,7 +105,9 @@ public class GenerationState {
                     for (Object item : items) writeValue(out, item);
                     out.endArray();
                 }
-                default -> out.value(String.valueOf(value));
+                default -> throw new IOException(
+                    "Unsupported field value type " + value.getClass().getName()
+                        + "; fields hold captured long/int/double/boolean/string/list/map values");
             }
         }
 

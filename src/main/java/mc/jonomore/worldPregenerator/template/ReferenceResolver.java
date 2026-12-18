@@ -45,7 +45,7 @@ public final class ReferenceResolver {
   public record Resolved(Object value, String canonical) {}
 
   public static boolean isReference(String value) {
-    return value != null && REFERENCE.matcher(value).matches();
+    return value != null && !value.startsWith("@@") && REFERENCE.matcher(value).matches();
   }
 
   /**

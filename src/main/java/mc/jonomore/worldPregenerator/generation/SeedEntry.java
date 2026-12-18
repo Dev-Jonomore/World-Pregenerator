@@ -14,7 +14,11 @@ public record SeedEntry(long seed, List<SpawnPoint> spawnPoints, Map<String, Obj
     public SeedEntry(long seed, List<SpawnPoint> spawnPoints, Map<String, Object> fields) {
         this.seed = seed;
         this.spawnPoints = spawnPoints == null ? List.of() : List.copyOf(spawnPoints);
-        this.fields = fields == null ? Map.of() : Map.copyOf(fields);
+        // Not Map.copyOf: it rejects null values, which a hand-edited state.json can carry,
+        // and scrambles key order. An unmodifiable LinkedHashMap copy keeps both.
+        this.fields = fields == null
+            ? Map.of()
+            : java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(fields));
     }
 
     public SeedEntry(long seed, List<SpawnPoint> spawnPoints) {

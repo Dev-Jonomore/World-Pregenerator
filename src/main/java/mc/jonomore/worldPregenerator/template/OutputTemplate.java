@@ -208,7 +208,14 @@ public final class OutputTemplate {
     private String formatScalar(Object value) {
       if (value instanceof Number number) {
         if (number instanceof Double || number instanceof Float) {
-          return BigDecimal.valueOf(number.doubleValue()).stripTrailingZeros().toPlainString();
+          double d = number.doubleValue();
+          if (!Double.isFinite(d)) {
+            throw new TemplateException("Cannot render non-finite number " + d + " into manhunt.yml");
+          }
+          return BigDecimal.valueOf(d).stripTrailingZeros().toPlainString();
+        }
+        if (number instanceof BigDecimal decimal) {
+          return decimal.stripTrailingZeros().toPlainString();
         }
         return Long.toString(number.longValue());
       }
@@ -235,8 +242,11 @@ public final class OutputTemplate {
           case '\r' -> out.append("\\r");
           case '\t' -> out.append("\\t");
           default -> {
-            if (c < 0x20 || c == 0x7f) out.append(String.format("\\x%02x", (int) c));
-            else out.append(c);
+            if (c < 0x20 || (c >= 0x7f && c <= 0x9f)) {
+              out.append(String.format("\\x%02x", (int) c));
+            } else if (c == 0x2028 || c == 0x2029 || c == 0xfeff) {
+              out.append(String.format("\\u%04x", (int) c));
+            } else out.append(c);
           }
         }
       }
@@ -249,7 +259,8 @@ public final class OutputTemplate {
           || s.charAt(s.length() - 1) == ' ' || s.charAt(s.length() - 1) == '\t') return true;
       for (int i = 0; i < s.length(); i++) {
         char c = s.charAt(i);
-        if (c < 0x20 || c == 0x7f) return true;
+        if (c < 0x20 || (c >= 0x7f && c <= 0x9f)
+            || c == 0x2028 || c == 0x2029 || c == 0xfeff) return true;
         // Flow indicators break a scalar placed inside { } / [ ] in the template
         if (c == '[' || c == ']' || c == '{' || c == '}' || c == ',') return true;
         if (c == '#' && i > 0 && (s.charAt(i - 1) == ' ' || s.charAt(i - 1) == '\t')) return true;
@@ -258,6 +269,9 @@ public final class OutputTemplate {
         }
       }
       if (s.endsWith(":")) return true;
+      // Merge/value keys and document markers resolve to special YAML tags, not strings
+      if (s.equals("<<") || s.equals("=") || s.equals("---") || s.equals("...")
+          || s.startsWith("--- ") || s.startsWith("... ")) return true;
       char first = s.charAt(0);
       if ("#&*!|>'\"%@`".indexOf(first) >= 0) return true;
       if ((first == '-' || first == '?' || first == ':')
@@ -266,10 +280,16 @@ public final class OutputTemplate {
       return switch (lower) {
         case "true", "false", "yes", "no", "on", "off", "y", "n",
              "null", "~", ".inf", "-.inf", "+.inf", ".nan" -> true;
-        default -> lower.matches("[-+]?(\\d[\\d_]*)(\\.\\d*)?([e][-+]?\\d+)?")
-            || lower.matches("[-+]?\\.\\d+([e][-+]?\\d+)?")
-            || lower.matches("0x[0-9a-f_]+")
-            || lower.matches("0o[0-7_]+");
+        // YAML 1.1 implicit types SnakeYAML resolves: numbers (incl. signed hex/binary,
+        // sexagesimal like 1:30) and timestamps (2026-12-17, 2001-12-15T02:59:43.1Z)
+        default -> lower.matches("[-+]?(\\d[\\d_]*)(\\.[\\d_]*)?([e][-+]?\\d+)?")
+            || lower.matches("[-+]?\\.[\\d_]+([e][-+]?\\d+)?")
+            || lower.matches("[-+]?0x[0-9a-f_]+")
+            || lower.matches("[-+]?0b[01_]+")
+            || lower.matches("[-+]?0o[0-7_]+")
+            || lower.matches("[-+]?[1-9][\\d_]*(:[0-5]?\\d)+(\\.\\d*)?")
+            || lower.matches("\\d{4}-\\d{1,2}-\\d{1,2}"
+                + "([t ]\\d{1,2}:\\d{2}:\\d{2}(\\.\\d*)?([ ]?[-+]\\d{1,2}(:\\d{2})?|z)?)?");
       };
     }
   }
